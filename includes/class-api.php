@@ -92,6 +92,25 @@ class Custom_Checkout_API {
         ], 200 );
     }
 
+    private function is_valid_cpf( $cpf ) {
+        if ( strlen( $cpf ) !== 11 || preg_match( '/^([0-9])\1{10}$/D', $cpf ) ) {
+            return false;
+        }
+
+        for ( $length = 9; $length <= 10; $length++ ) {
+            $sum = 0;
+            for ( $index = 0; $index < $length; $index++ ) {
+                $sum += (int) $cpf[$index] * ( $length + 1 - $index );
+            }
+
+            if ( (int) $cpf[$length] !== ( ( $sum * 10 ) % 11 ) % 10 ) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     /**
      * Processa a criação do pedido, atribui o endereço de cobrança/entrega
      * e incorpora os custos logísticos antes de invocar o gateway de pagamento.
@@ -118,6 +137,27 @@ class Custom_Checkout_API {
             return new WP_REST_Response( [ 'error' => 'Dados incompletos.' ], 400 );
         }
 
+        $cpf_input = $params['cpf'] ?? '';
+        $cpf_input = is_string( $cpf_input ) ? trim( $cpf_input ) : '';
+        if ( $cpf_input === '' ) {
+            return new WP_REST_Response( [ 'error' => 'Informe o CPF.' ], 400 );
+        }
+        $cpf = preg_replace( '/[^0-9]/', '', $cpf_input );
+        if ( ! preg_match( '/^(?:[0-9]{11}|[0-9]{3}\.[0-9]{3}\.[0-9]{3}-[0-9]{2})$/D', $cpf_input ) || ! $this->is_valid_cpf( $cpf ) ) {
+            return new WP_REST_Response( [ 'error' => 'Informe um CPF válido.' ], 400 );
+        }
+
+        $telefone = $params['telefone'] ?? '';
+        $telefone = is_string( $telefone ) ? trim( $telefone ) : '';
+        if ( $telefone === '' ) {
+            return new WP_REST_Response( [ 'error' => 'Informe o telefone com DDD.' ], 400 );
+        }
+        $phone_digits = preg_replace( '/[^0-9]/', '', $telefone );
+        $phone_pattern = $telefone[0] === '+' ? '/^55[0-9]{10,11}$/D' : '/^(?:55)?[0-9]{10,11}$/D';
+        if ( ! preg_match( '/^\+?[0-9() .-]+$/D', $telefone ) || ! preg_match( $phone_pattern, $phone_digits ) ) {
+            return new WP_REST_Response( [ 'error' => 'Informe um telefone brasileiro válido com DDD.' ], 400 );
+        }
+
         try {
             // Instancia o pedido do WooCommerce de forma antecipada para validação de valores
             $order = wc_create_order();
@@ -126,7 +166,6 @@ class Custom_Checkout_API {
             }
 
             $nome_partes = explode( ' ', sanitize_text_field( $params['nome'] ), 2 );
-            $telefone    = sanitize_text_field( $params['telefone'] );
             
             // Construção do endereço de cobrança
             $address = [
@@ -199,6 +238,8 @@ class Custom_Checkout_API {
             );
 
             $saas_payload = $params;
+            $saas_payload['cpf']                = $cpf;
+            $saas_payload['telefone']           = $phone_digits;
             $saas_payload['order_key']          = $order->get_order_key();
             $saas_payload['transaction_amount'] = (float) $order->get_total();
             $saas_payload['order_id']           = $order->get_id();

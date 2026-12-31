@@ -126,12 +126,12 @@ $cart_total_float = number_format( (float) $cart->get_total( 'edit' ), 2, '.', '
                     </div>
                     <div style="display: flex; gap: 15px;">
                         <div style="flex: 1;">
-                            <label style="display: block; margin-bottom: 5px; font-size: 14px; font-weight: bold; color: #ddd;">CPF ou CNPJ</label>
-                            <input type="text" id="chk-cpf" class="braga-checkout-input" placeholder="000.000.000-00">
+                            <label for="chk-cpf" style="display: block; margin-bottom: 5px; font-size: 14px; font-weight: bold; color: #ddd;">CPF</label>
+                            <input type="text" id="chk-cpf" class="braga-checkout-input" placeholder="000.000.000-00" inputmode="numeric" required>
                         </div>
                         <div style="flex: 1;">
-                            <label style="display: block; margin-bottom: 5px; font-size: 14px; font-weight: bold; color: #ddd;">Celular / WhatsApp</label>
-                            <input type="tel" id="chk-telefone" class="braga-checkout-input" placeholder="(00) 00000-0000">
+                            <label for="chk-telefone" style="display: block; margin-bottom: 5px; font-size: 14px; font-weight: bold; color: #ddd;">Celular / WhatsApp</label>
+                            <input type="tel" id="chk-telefone" class="braga-checkout-input" placeholder="(00) 00000-0000" autocomplete="tel" required>
                         </div>
                     </div>
                     <button id="btn-continuar" class="braga-btn-base braga-btn-step1" style="background: #8e2de2; color: #fff; margin-top: 10px;">
@@ -363,16 +363,48 @@ $cart_total_float = number_format( (float) $cart->get_total( 'edit' ), 2, '.', '
             
             // --- TRANSIÇÕES DE AVANÇO --- //
 
-            btnContinuar.addEventListener('click', function(e) {
-                e.preventDefault();
+            function isValidCpf(value) {
+                if (!/^(?:[0-9]{11}|[0-9]{3}\.[0-9]{3}\.[0-9]{3}-[0-9]{2})$/.test(value)) return false;
+
+                const digits = value.replace(/\D/g, '');
+                if (/^([0-9])\1{10}$/.test(digits)) return false;
+
+                for (let length = 9; length <= 10; length++) {
+                    let sum = 0;
+                    for (let index = 0; index < length; index++) {
+                        sum += Number(digits[index]) * (length + 1 - index);
+                    }
+                    if (Number(digits[length]) !== ((sum * 10) % 11) % 10) return false;
+                }
+
+                return true;
+            }
+
+            function validateBuyerFields() {
                 const email = document.getElementById('chk-email').value.trim();
                 const nome = document.getElementById('chk-nome').value.trim();
                 const cpf = document.getElementById('chk-cpf').value.trim();
+                const phone = document.getElementById('chk-telefone').value.trim();
 
-                if (!email || !nome || !cpf) {
-                    alert('Preencha E-mail, Nome e CPF para continuar.');
-                    return;
+                if (!email || !nome) {
+                    alert('Preencha e-mail e nome para continuar.');
+                    return false;
                 }
+                if (!isValidCpf(cpf)) {
+                    alert(cpf ? 'Informe um CPF válido.' : 'Informe o CPF.');
+                    return false;
+                }
+                const phonePattern = phone.startsWith('+') ? /^55[0-9]{10,11}$/ : /^(?:55)?[0-9]{10,11}$/;
+                if (!/^\+?[0-9() .-]+$/.test(phone) || !phonePattern.test(phone.replace(/\D/g, ''))) {
+                    alert(phone ? 'Informe um telefone brasileiro válido com DDD.' : 'Informe o telefone com DDD.');
+                    return false;
+                }
+                return true;
+            }
+
+            btnContinuar.addEventListener('click', function(e) {
+                e.preventDefault();
+                if (!validateBuyerFields()) return;
 
                 btnContinuar.innerText = 'DADOS CONFIRMADOS ✔';
                 btnContinuar.style.background = '';
@@ -617,6 +649,10 @@ $cart_total_float = number_format( (float) $cart->get_total( 'edit' ), 2, '.', '
                         onReady: () => {},
                         onSubmit: (cardFormData) => {
                             return new Promise((resolve, reject) => {
+                                if (!validateBuyerFields()) {
+                                    reject();
+                                    return;
+                                }
                                 const selectedShipping = document.querySelector('input[name="shipping_method"]:checked');
                                 
                                 const payload = {
@@ -681,6 +717,7 @@ $cart_total_float = number_format( (float) $cart->get_total( 'edit' ), 2, '.', '
             // PIX Finalizar
             document.getElementById('btn-finalizar-pix').addEventListener('click', function(e) {
                 e.preventDefault();
+                if (!validateBuyerFields()) return;
                 const btnPix = this;
                 const selectedShipping = document.querySelector('input[name="shipping_method"]:checked');
                 
